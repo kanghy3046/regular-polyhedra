@@ -388,7 +388,7 @@ stage.addEventListener('pointermove',e=>{const o=ptr.get(e.pointerId);if(!o)retu
   if(ptr.size>1){const g0=gap();ptr.set(e.pointerId,p);zoomBy(gap()/g0);return}
   ptr.set(e.pointerId,p);const dx=p[0]-o[0],dy=p[1]-o[1];
   if(scene.type==='five'){spin+=dx*.01;tilt=Math.max(-1.5,Math.min(1.5,tilt+dy*.009))}
-  else{scene.spin=false;cam.yaw+=dx*.009;cam.pitch=Math.max(0,Math.min(3.1,cam.pitch-dy*.009))}dirty=true});
+  else{cam.yaw+=dx*.009;cam.pitch=Math.max(0,Math.min(3.1,cam.pitch-dy*.009))}dirty=true});
 for(const k of['pointerup','pointercancel'])stage.addEventListener(k,e=>{if(!ptr.delete(e.pointerId))return;dragging=ptr.size>0;if(tap&&k==='pointerup')touchSolid(tap);tap=null});
 stage.addEventListener('wheel',e=>{e.preventDefault();zoomBy(Math.exp(-Math.max(-150,Math.min(150,e.deltaY*(e.deltaMode?33:1)))*.0014))},{passive:false});
 function touchSolid(t){
@@ -523,7 +523,7 @@ function build(k){
   <h3>전개도로 펼쳐 보기</h3><input type="range" id="net" min="0" max="100" value="100" aria-label="전개도와 입체 사이"><div class="ends"><span>전개도</span><span>입체</span></div>
   <button class="primary" id="more">다른 정다면체 찾기</button></div>`;
   panel.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>b.querySelector('b').textContent=b.dataset.v);
-  $('#net').oninput=e=>{scene.t=e.target.value/100;scene.spin=false;cam.pitch=.12+.93*scene.t;rub(scene.t);dirty=true;msg('')};
+  $('#net').oninput=e=>{scene.t=e.target.value/100;scene.spin=scene.t>=1;cam.pitch=.12+.93*scene.t;rub(scene.t);dirty=true;msg('')};
   $('#more').onclick=()=>{L.m=Math.min(L.m,3);go('lab')};
   const rest=B.corner.filter(x=>!x).length;
   let set=0;
