@@ -26,6 +26,9 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb300;outline-offse
 header{display:flex;align-items:center;gap:.4rem;padding:.55rem .9rem;background:var(--sheet);border-bottom:1px solid var(--line)}
 header h1{font:400 1.35rem/1.1 var(--display);margin:0 auto 0 0}
 nav{display:flex;gap:.25rem}
+#snd{padding:.5rem}
+#snd svg{display:block;width:1.5rem;height:1.5rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#snd[aria-pressed=true] .off,#snd[aria-pressed=false] .on{display:none}
 nav button,.ghost{border:0;background:none;padding:.5rem .8rem;border-radius:.5rem;font-weight:500;white-space:nowrap}
 nav button[aria-current=page]{background:var(--go);color:#fff}
 nav button:hover:not([aria-current]),.ghost:hover{background:var(--wash)}
@@ -36,7 +39,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 27rem}
   background-size:2.5rem 2.5rem;background-position:center}
 #stage:active{cursor:grabbing}
 #stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-#tip{position:absolute;left:1rem;bottom:.8rem;color:var(--mat-ink);opacity:.85;font-size:.85rem;pointer-events:none;margin:0}
+#tip{position:absolute;left:1rem;right:1rem;bottom:.8rem;color:var(--mat-ink);opacity:.85;font-size:.85rem;pointer-events:none;margin:0}
 #say{position:absolute;left:1rem;right:1rem;top:1rem;margin:0 auto;width:fit-content;max-width:calc(100% - 2rem);background:var(--sheet);border-radius:.6rem;padding:.55rem 1rem;font-size:1.15rem;font-weight:500;text-align:center;pointer-events:none}
 #say.bad{color:var(--warn)}
 #say:empty{display:none}
@@ -134,13 +137,14 @@ dialog p{font-size:1.05rem;word-break:break-all}
     <button data-go="lab">만들어 보기</button>
     <button data-go="why">왜 그럴까</button>
   </nav>
+  <button class="ghost" id="snd" aria-label="효과음" title="효과음 켜고 끄기" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="on" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/><path class="off" d="M17 9.5l5 5m0-5l-5 5"/></svg></button>
   <button class="ghost" id="qrBtn">QR</button>
 </header>
 <main>
   <section id="stage" aria-label="도형을 접어 보는 매트">
     <canvas id="gl"></canvas><canvas id="ov"></canvas>
     <p id="say" role="status"></p>
-    <p id="tip">끌면 도형이 돌아가요</p>
+    <p id="tip"></p>
   </section>
   <section id="panel"></section>
 </main>
@@ -263,12 +267,12 @@ if(gl){
   void main(){vec3 n=normalize(vn);vec3 v=normalize(-vp);bool back=dot(n,v)<0.;if(back)n=-n;
   float l=.62+.42*max(0.,dot(n,normalize(vec3(-.35,.6,.75))));
   vec3 c=vc.rgb;
-  if(vc.a>.5){float s=fract((lp.x+lp.y)*W*5.);c=mix(c,vec3(1.,.86,.83),step(.5,s)*.75);l=1.;}
+  if(vc.a>1.5){float s=fract((lp.x+lp.y)*W*5.);c=mix(c,vec3(1.,.86,.83),step(.5,s)*.75);l=1.;}
   else if(back)c=mix(c,vec3(1.),.3);
   c*=l;
   float w=fwidth(vd);float e=1.-smoothstep(.018-w*.5,.018+w,vd);
-  c=mix(c,vc.a>.5?vec3(.6,.1,.08):vec3(1.),e*.9);
-  o=vec4(min(c,1.),1.);}`));
+  c=mix(c,vc.a>1.5?vec3(.6,.1,.08):vec3(1.),e*.9);
+  float al=vc.a>1.5?1.:mix(vc.a,1.,e*.9);o=vec4(min(c,1.)*al,al);}`));
   gl.linkProgram(prog);gl.useProgram(prog);buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
   [['p',3,0],['n',3,3],['d',1,6],['c',4,7]].forEach(([k,s,o])=>{const l=gl.getAttribLocation(prog,k);gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,s,gl.FLOAT,false,44,o*4)});
   uM=gl.getUniformLocation(prog,'M');uP=gl.getUniformLocation(prog,'P');uW=gl.getUniformLocation(prog,'W');
@@ -278,6 +282,7 @@ const rgb=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255);
 
 let scene={type:'body',key:'4-3',t:1,color:HEX[4]};
 let cam={yaw:.5,pitch:1,auto:null},fit=null,dirty=true,spin=0;
+let zoom=1,tilt=0,glass=[0,0,0,0,0],glassTo=[0,0,0,0,0]; // 유리처럼 비치는 정도(현재, 목표)
 const V={};// 투영에 쓰는 현재 행렬
 function faces(){
   const s=scene;
@@ -290,11 +295,11 @@ function faces(){
   }
   if(s.type==='five'){
     const wide=ov.clientWidth>ov.clientHeight*1.25,pos=wide?[[-5.2,0],[-2.9,0],[-.6,0],[2.1,0],[5.1,0]]:[[-1.7,2.6],[1.5,2.6],[0,.2],[-1.8,-2.4],[1.8,-2.4]];
-    return KEYS.flatMap((k,i)=>solidFaces(BODY[k],()=>1).map(f=>({pts:f.pts.map(p=>{const q=rot(rot(p,[0,0,1],spin+i),[1,0,0],-1.05);return[q[0]+pos[i][0],q[1]+pos[i][1],q[2]]}),col:rgb(HEX[k[0]])})));
+    return KEYS.flatMap((k,i)=>solidFaces(BODY[k],()=>1).map(f=>({pts:f.pts.map(p=>{const q=rot(rot(p,[0,0,1],spin+i),[1,0,0],-1.05+tilt);return[q[0]+pos[i][0],q[1]+pos[i][1],q[2]]}),col:rgb(HEX[k[0]]),id:i})));
   }
   const B=BODY[s.key],col=rgb(s.color),tf=s.build==null?()=>s.t:f=>{
     if(B.corner[f])return 1;const L=B.order.filter(q=>!B.corner[q]),i=L.indexOf(f),x=s.build*(L.length+2)-i;return x<=0?null:Math.min(1,x/3)};
-  return solidFaces(B,tf).map(f=>({...f,col}));
+  return solidFaces(B,tf).map(f=>({...f,col,id:0}));
 }
 function project(p){const q=mv(sub(p,V.c)),w=V.D-q[2];return[(q[0]*V.sx/w*.5+.5)*V.w,(.5-q[1]*V.sy/w*.5)*V.h,q[2]]}
 function mv(p){return[dot(V.r[0],p),dot(V.r[1],p),dot(V.r[2],p)]}
@@ -302,6 +307,7 @@ function draw(){
   const dpr=Math.min(2,devicePixelRatio||1),w=stage.clientWidth,h=stage.clientHeight;
   for(const c of[cv,ov])if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}
   const F=faces(),pts=F.flatMap(f=>f.pts);
+  glass=glass.map((v,i)=>{const d=glassTo[i]-v;if(calm||Math.abs(d)<.01)return glassTo[i];dirty=true;return v+d*.18});
   // 화면에 맞추기
   let c;if(scene.type==='five')c=[0,0,0];else{const lo=[0,1,2].map(i=>Math.min(...pts.map(p=>p[i]))),hi=[0,1,2].map(i=>Math.max(...pts.map(p=>p[i])));c=mul(add(lo,hi),.5)}
   const yaw=scene.type==='five'?0:cam.yaw,pi=scene.type==='five'?0:cam.pitch;
@@ -314,18 +320,21 @@ function draw(){
   if(!fit||calm||fit.type!==scene.type)fit={...target,type:scene.type};
   else{const k=.16;fit.c=add(mul(fit.c,1-k),mul(c,k));fit.rx+=(rx-fit.rx)*k;fit.ry+=(ry-fit.ry)*k;if(Math.abs(rx-fit.rx)>.002||len(sub(c,fit.c))>.002)dirty=true}
   const R=Math.max(fit.rx,fit.ry),top=h>380?60:44,uh=h-top-20;
-  const px=Math.min(w*.5*.9/fit.rx,uh*.5*.98/fit.ry);
+  const px=zoom*Math.min(w*.5*.9/fit.rx,uh*.5*.98/fit.ry);
   V.c=fit.c;V.D=R*6;V.w=w;V.h=h+top*.6;V.sx=px*V.D/(w/2);V.sy=px*V.D/(V.h/2);
   if(gl){
     const a=[];
-    for(const f of F){const P=f.pts,m=avg(P),n=norm(cross(sub(P[1],P[0]),sub(P[2],P[0]))),col=[...f.col,f.hatch?1:0];
+    const see=f=>f.id!=null&&glass[f.id]>0,far=f=>mv(sub(avg(f.pts),fit.c))[2],full=F.filter(f=>!see(f)),thin=F.filter(see).sort((p,q)=>far(p)-far(q)); // 비치는 면은 뒤쪽부터
+    for(const f of[...full,...thin]){const P=f.pts,m=avg(P),n=norm(cross(sub(P[1],P[0]),sub(P[2],P[0]))),col=[...f.col,f.hatch?2:see(f)?1-.62*glass[f.id]:1];
       for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length],e=norm(sub(q,p)),s=sub(m,p),dd=len(sub(s,mul(e,dot(s,e))));
         for(const[x,d]of[[m,dd],[p,0],[q,0]]){const y=sub(x,fit.c);a.push(...y,...n,d*2.6/R,...col)}}}
     gl.viewport(0,Math.round((h-V.h)*dpr),cv.width,Math.round(V.h*dpr));
     gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.uniformMatrix3fv(uM,false,[V.r[0][0],V.r[1][0],V.r[2][0],V.r[0][1],V.r[1][1],V.r[2][1],V.r[0][2],V.r[1][2],V.r[2][2]]);
     gl.uniform4f(uP,V.sx,V.sy,R,V.D);gl.uniform1f(uW,2.2/R);
-    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(a),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,a.length/11);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(a),gl.DYNAMIC_DRAW);const n0=full.reduce((s,f)=>s+f.pts.length*3,0),n1=a.length/11-n0;
+    if(n0)gl.drawArrays(gl.TRIANGLES,0,n0);
+    if(n1){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);gl.drawArrays(gl.TRIANGLES,n0,n1);gl.depthMask(true);gl.disable(gl.BLEND)}
   }
   cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,w,h);
   if(scene.type==='fan'&&!scene.plain)drawAngles(F.filter(f=>f.u));
@@ -369,19 +378,66 @@ function loop(now){
   if(dirty){dirty=false;draw()}
   requestAnimationFrame(loop);
 }
-let dragging=null;
-stage.addEventListener('pointerdown',e=>{dragging=[e.clientX,e.clientY];stage.setPointerCapture(e.pointerId)});
-stage.addEventListener('pointermove',e=>{if(!dragging)return;const dx=e.clientX-dragging[0],dy=e.clientY-dragging[1];dragging=[e.clientX,e.clientY];
-  if(scene.type==='five')spin+=dx*.01;else{cam.yaw+=dx*.009;cam.pitch=Math.max(0,Math.min(2.6,cam.pitch-dy*.009))}dirty=true});
-for(const k of['pointerup','pointercancel'])stage.addEventListener(k,()=>dragging=null);
+/* 끌기: 회전, 휠·두 손가락: 크기, 누르기: 속 보기 */
+let dragging=false,tap=null;const ptr=new Map();
+const zoomBy=k=>{zoom=Math.max(.4,Math.min(4,zoom*k));dirty=true};
+stage.addEventListener('pointerdown',e=>{if(e.button>0)return;const p=[e.clientX,e.clientY];ptr.set(e.pointerId,p);tap=ptr.size===1?p:null;dragging=true;stage.setPointerCapture(e.pointerId)});
+stage.addEventListener('pointermove',e=>{const o=ptr.get(e.pointerId);if(!o)return;const p=[e.clientX,e.clientY];
+  if(tap){if(Math.hypot(p[0]-tap[0],p[1]-tap[1])<7)return;tap=null}
+  const gap=()=>{const[a,b]=[...ptr.values()];return Math.hypot(a[0]-b[0],a[1]-b[1])||1};
+  if(ptr.size>1){const g0=gap();ptr.set(e.pointerId,p);zoomBy(gap()/g0);return}
+  ptr.set(e.pointerId,p);const dx=p[0]-o[0],dy=p[1]-o[1];
+  if(scene.type==='five'){spin+=dx*.01;tilt=Math.max(-1.5,Math.min(1.5,tilt+dy*.009))}
+  else{scene.spin=false;cam.yaw+=dx*.009;cam.pitch=Math.max(0,Math.min(3.1,cam.pitch-dy*.009))}dirty=true});
+for(const k of['pointerup','pointercancel'])stage.addEventListener(k,e=>{if(!ptr.delete(e.pointerId))return;dragging=ptr.size>0;if(tap&&k==='pointerup')touchSolid(tap);tap=null});
+stage.addEventListener('wheel',e=>{e.preventDefault();zoomBy(Math.exp(-Math.max(-150,Math.min(150,e.deltaY*(e.deltaMode?33:1)))*.0014))},{passive:false});
+function touchSolid(t){
+  if(scene.type==='fan'||scene.build!=null)return;
+  const b=stage.getBoundingClientRect(),x=t[0]-b.left,y=t[1]-b.top;
+  const f=faces().find(f=>{const P=f.pts.map(project);let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++)if(P[i][1]>y!==P[j][1]>y&&x<(P[j][0]-P[i][0])*(y-P[i][1])/(P[j][1]-P[i][1])+P[i][0])c=!c;return c});
+  if(f){glassTo[f.id]=1-glassTo[f.id];snd(glassTo[f.id]?'glass':'close');dirty=true}
+}
+/* 효과음: 파일 없이 그때그때 만들어 냄 */
+let AC=null,out=null,mute=false;const heard={};
+try{mute=localStorage.getItem('polyhedra-mute')==='1'}catch(e){}
+function wake(){if(mute)return;try{if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();out=null}if(AC.state==='suspended')AC.resume()}catch(e){}}
+for(const k of['pointerdown','pointerup','keydown'])document.addEventListener(k,wake,true);
+function env(v,t,d){const q=AC.createGain();q.gain.setValueAtTime(.0001,t);q.gain.exponentialRampToValueAtTime(v,t+Math.min(.012,d/4));q.gain.exponentialRampToValueAtTime(.0001,t+d);q.connect(out);return q}
+function tone(f,at,d,v,type='sine',f2=f){const t=AC.currentTime+at,o=AC.createOscillator();o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f2,t+d);o.connect(env(v,t,d));o.start(t);o.stop(t+d+.02)}
+function paper(at,d,v,f,f2=f){const t=AC.currentTime+at,n=Math.ceil(AC.sampleRate*d),b=AC.createBuffer(1,n,AC.sampleRate),a=b.getChannelData(0);let k=1;for(let i=0;i<n;i++){if(i%400===0)k=.35+Math.random()*.65;a[i]=(Math.random()*2-1)*k}
+  const s=AC.createBufferSource(),q=AC.createBiquadFilter();s.buffer=b;q.type='bandpass';q.Q.value=.8;q.frequency.setValueAtTime(f,t);q.frequency.exponentialRampToValueAtTime(f2,t+d);s.connect(q);q.connect(env(v,t,d));s.start(t)}
+const DO=[262,294,330,392,440,523,587,659,784,880,1047,1175,1319,1568,1760,2093];
+const SOUND={
+ tick(){paper(0,.04,.5,2600);tone(620,0,.05,.08)},
+ add(i){paper(0,.05,.4,2200);tone(DO[i+1],0,.2,.22,'triangle')},
+ fold(){paper(0,.9,.45,1100,3000)},
+ rub(){paper(0,.06,.3,1900)},
+ corner(){tone(523,0,.22,.22,'triangle');tone(784,.11,.4,.24,'triangle')},
+ no(){tone(175,0,.3,.4,'triangle',110);paper(0,.08,.35,300)},
+ snap(i){paper(0,.05,.5,2400);tone(DO[Math.min(i,15)],0,.22,.16,'triangle')},
+ done(){[523,659,784,1047].forEach((f,i)=>tone(f,i*.1,.7,.2,'triangle'));tone(1568,.42,1,.07)},
+ glass(){tone(1319,0,1,.16);tone(1976,.05,1.1,.12);tone(2637,.1,1.2,.08)},
+ close(){tone(1976,0,.3,.1);tone(1319,.07,.45,.14)},
+ yes(){tone(659,0,.18,.2,'triangle');tone(988,.1,.4,.2,'triangle')}
+};
+let lastSnd=0;
+function snd(n,i){
+  const now=performance.now();lastSnd=now;if(mute||!AC||now-(heard[n]||-1e9)<(n==='no'||n==='corner'?600:35))return;heard[n]=now;
+  try{if(!out){out=AC.createGain();out.gain.value=2;const c=AC.createDynamicsCompressor();out.connect(c);c.connect(AC.destination)}SOUND[n](i)}catch(e){}
+}
+document.addEventListener('click',e=>{if(e.target.closest('button')&&performance.now()-lastSnd>30)snd('tick')});
+let rubAt=0;const rub=f=>{const k=Math.round(f*14);if(k!==rubAt){rubAt=k;snd('rub')}};
+const showMute=()=>$('#snd').setAttribute('aria-pressed',!mute);showMute();
+$('#snd').onclick=()=>{mute=!mute;try{localStorage.setItem('polyhedra-mute',mute?'1':'0')}catch(e){}showMute();wake()};
 new ResizeObserver(()=>{fit=null;dirty=true}).observe(stage);
-function setScene(s,c){anim=null;scene=s;if(c)Object.assign(cam,c);dirty=true}
+function setScene(s,c){anim=null;scene=s;glass=glass.map(()=>0);glassTo=glassTo.map(()=>0);
+  $('#tip').textContent=(s.type==='fan'?'':'누르면 속 보기, ')+'끌면 회전, 휠이나 두 손가락으로 크기 조절';if(c)Object.assign(cam,c);dirty=true}
 function msg(t,bad){say.textContent=t||'';say.classList.toggle('bad',!!bad)}
 
 /* ===== 화면 ===== */
 let mode='intro',L={n:3,m:1},W={i:0};
 const icon=n=>{const r=n===3?21:19,o=n===3?4:0,p=[...Array(n)].map((_,i)=>{const t=(i+(n%2?0:.5))*2*Math.PI/n-Math.PI/2;return`${(24+r*Math.cos(t)).toFixed(1)},${(24+o+r*Math.sin(t)).toFixed(1)}`}).join(' ');return`<svg viewBox="0 0 48 48" aria-hidden="true"><polygon points="${p}" fill="${HEX[n]}"/></svg>`};
-function go(m){mode=m;W={i:0};msg('');panel.scrollTop=0;
+function go(m){mode=m;zoom=1;W={i:0};msg('');panel.scrollTop=0;
   document.querySelectorAll('nav button').forEach(b=>b.dataset.go===m?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   ({intro,lab,why})[m]()}
 document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b)go(b.dataset.go)});
@@ -413,11 +469,11 @@ function lab(){
   <div class="tablehead"><h3>내가 해 본 것</h3><span class="soft" id="found"></span></div>
   <table><thead><tr><th style="width:22%"></th>${[3,4,5,6].map(m=>`<th>${m}장</th>`).join('')}</tr></thead><tbody>${[3,4,5,6,7,8].map(n=>`<tr><th scope="row">${NAME[n]}</th>${[3,4,5,6].map(m=>`<td><button data-c="${n}-${m}"></button></td>`).join('')}</tr>`).join('')}</tbody></table>`;
   panel.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{L.n=+b.dataset.n;reset()});
-  $('#minus').onclick=()=>{L.m--;reset()};$('#plus').onclick=()=>{L.m++;reset()};
+  $('#minus').onclick=()=>{L.m--;snd('add',L.m);reset()};$('#plus').onclick=()=>{L.m++;snd('add',L.m);reset()};
   panel.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{[L.n,L.m]=b.dataset.c.split('-').map(Number);reset();if(innerWidth<=860)panel.scrollTop=0});
   $('#fold').oninput=e=>{const f=e.target.value/100;anim=null;
     if(cmp360(L.n,L.m)>=0||L.m===1){e.target.value=0;if(f>.05)judge();return}
-    setFold(f);if(f>=.995)judge()};
+    rub(f);setFold(f);if(f>=.995)judge()};
   reset();
 }
 function setFold(f){scene.f=f;cam.pitch=fanCam(f).pitch;dirty=true}
@@ -432,7 +488,7 @@ function labUI(){
   act.textContent=ready?'이대로 끝까지 이어 붙이기':closed?'다시 펼치기':'접어 올리기';
   act.onclick=ready?()=>build(k):closed?reset:()=>{
     if(c>=0||L.m===1){judge();if(!calm)tween(420,x=>{cam.yaw=Math.sin(x*Math.PI*4)*.05*(1-x)});return}
-    const f0=scene.f;tween(1500*(1-f0)+200,x=>{const f=f0+(1-f0)*ease(x);setFold(f);const s=$('#fold');if(s)s.value=f*100},judge)};
+    snd('fold');const f0=scene.f;tween(1500*(1-f0)+200,x=>{const f=f0+(1-f0)*ease(x);setFold(f);const s=$('#fold');if(s)s.value=f*100},judge)};
   panel.querySelectorAll('[data-c]').forEach(b=>{const q=b.dataset.c,[n,m]=q.split('-').map(Number),r=cmp360(n,m),t=mem.tried[q];
     b.className=(!t?'':r>=0?'no':mem.done[q]?'ok':'pt')+(q===k?' now':'');
     b.style.cssText=t&&r<0?(mem.done[q]?`background:${HEX[n]}`:`border-color:${HEX[n]}`):'';
@@ -443,7 +499,7 @@ function labUI(){
   const w=$('#toWhy');if(w)w.onclick=()=>go('why');
 }
 function judge(){
-  const k=L.n+'-'+L.m,c=cmp360(L.n,L.m);
+  const k=L.n+'-'+L.m,c=cmp360(L.n,L.m);snd(c<0&&L.m>2?'corner':'no');
   if(L.m===1)msg('한 장으로는 꼭짓점을 만들 수 없어요. 면을 더 모아 보세요.',1);
   else if(L.m===2)msg('두 장은 포개지기만 해요. 입체의 꼭짓점이 되지 않아요.',1);
   else{mem.tried[k]=1;save();
@@ -454,6 +510,7 @@ function judge(){
 }
 /* --- 완성 --- */
 function build(k){
+  zoom=1;
   const B=BODY[k],n=+k[0],m=+k[2];
   setScene({type:'body',key:k,t:1,build:0,color:HEX[n]},{yaw:.6,pitch:1.05});
   msg('다른 꼭짓점에도 똑같이 면을 모아요');panel.scrollTop=0;
@@ -466,10 +523,11 @@ function build(k){
   <h3>전개도로 펼쳐 보기</h3><input type="range" id="net" min="0" max="100" value="100" aria-label="전개도와 입체 사이"><div class="ends"><span>전개도</span><span>입체</span></div>
   <button class="primary" id="more">다른 정다면체 찾기</button></div>`;
   panel.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>b.querySelector('b').textContent=b.dataset.v);
-  $('#net').oninput=e=>{scene.t=e.target.value/100;scene.spin=false;cam.pitch=.12+.93*scene.t;dirty=true;msg('')};
+  $('#net').oninput=e=>{scene.t=e.target.value/100;scene.spin=false;cam.pitch=.12+.93*scene.t;rub(scene.t);dirty=true;msg('')};
   $('#more').onclick=()=>{L.m=Math.min(L.m,3);go('lab')};
   const rest=B.corner.filter(x=>!x).length;
-  tween(900+rest*230,x=>{scene.build=x;cam.yaw=.6+x*2.2},()=>{scene.build=null;scene.spin=true;msg(SOLID[k]);const r=$('#res');if(r)r.style.visibility=''});
+  let set=0;
+  tween(900+rest*230,x=>{scene.build=x;cam.yaw=.6+x*2.2;const c=Math.max(0,Math.min(rest,Math.floor(x*(rest+2)-3)+1));if(c>set){set=c;if(c<rest)snd('snap',c-1)}},()=>{snd('done');scene.build=null;scene.spin=true;msg(SOLID[k]);const r=$('#res');if(r)r.style.visibility=''});
 }
 
 /* --- 왜 그럴까 --- */
@@ -495,6 +553,7 @@ const Q=[
   no:['첫째 조건은 맞아요. 둘째 조건도 맞을까요? 도형을 돌려 꼭짓점마다 모인 면을 세어 보세요.',,'면은 모두 정삼각형이 맞아요. 꼭짓점을 살펴보세요.'],
   ok:'위아래 꼭짓점에는 3장, 가운데 꼭짓점에는 4장이 모였어요. 둘째 조건에 어긋나서 정다면체가 아니에요.',then(){scene.marks=1;dirty=true}}];
 function why(){
+  zoom=1;
   msg('');panel.scrollTop=0;
   const dots=`<div class="dots" aria-hidden="true">${[...Q,0].map((_,i)=>`<i class="${i<=W.i?'on':''}"></i>`).join('')}</div>`;
   if(W.i>=Q.length)return finale(dots);
@@ -508,23 +567,23 @@ function why(){
     $('#wc').textContent=c<0?'틈이 있어요. 접을 수 있어요.':c?'이미 겹쳐요.':'꼭 맞아 평평해요.'};$('#wn').oninput=up;up()}
   if(q.pick)return picks();
   panel.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;
-    if(i!==q.a){b.classList.add('no');$('#fb').innerHTML=`<div class="note bad">${q.no[i]}</div>`;return}
+    if(i!==q.a){snd('no');b.classList.add('no');$('#fb').innerHTML=`<div class="note bad">${q.no[i]}</div>`;return}
     panel.querySelectorAll('[data-i]').forEach(x=>x.disabled=true);b.setAttribute('aria-pressed',true);q.then&&q.then();next(q.ok)});
 }
-function next(t){$('#fb').innerHTML=`<div class="note">${t}</div><button class="primary" id="nx">다음</button>`;$('#nx').onclick=()=>{W.i++;why()};$('#nx').scrollIntoView({block:'nearest'})}
+function next(t){snd('yes');$('#fb').innerHTML=`<div class="note">${t}</div><button class="primary" id="nx">다음</button>`;$('#nx').onclick=()=>{W.i++;why()};$('#nx').scrollIntoView({block:'nearest'})}
 function picks(){
   const P=W.p||(W.p={3:3,4:3,5:3}),box=$('#picks');
   const up=()=>{box.innerHTML=[3,4,5].map(n=>`<div class="pick"><span><strong>${NAME[n]}</strong><small>${inner(n)}° × ${P[n]} = ${total(n,P[n])}°</small></span><button class="step" data-p="${n},-1" aria-label="${NAME[n]} 한 장 빼기" ${P[n]<=3?'disabled':''}>−</button><b>${P[n]}장</b><button class="step" data-p="${n},1" aria-label="${NAME[n]} 한 장 더하기" ${P[n]>=6?'disabled':''}>+</button></div>`).join('');
     box.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{const[n,d]=b.dataset.p.split(',').map(Number);P[n]+=d;$('#fb').innerHTML='';fanS(n,P[n]);up()})};up();
   $('#chk').onclick=()=>{
     for(const n of[3,4,5]){
-      if(cmp360(n,P[n])>=0){fanS(n,P[n]);$('#fb').innerHTML=`<div class="note bad">${NAME[n]} ${P[n]}장은 ${total(n,P[n])}°라서 접을 수 없어요.</div>`;return}
-      if(cmp360(n,P[n]+1)<0){fanS(n,P[n]);$('#fb').innerHTML=`<div class="note bad">${NAME[n]}은 한 장 더 모아도 360°보다 작아요.</div>`;return}}
+      if(cmp360(n,P[n])>=0){snd('no');fanS(n,P[n]);$('#fb').innerHTML=`<div class="note bad">${NAME[n]} ${P[n]}장은 ${total(n,P[n])}°라서 접을 수 없어요.</div>`;return}
+      if(cmp360(n,P[n]+1)<0){snd('no');fanS(n,P[n]);$('#fb').innerHTML=`<div class="note bad">${NAME[n]}은 한 장 더 모아도 360°보다 작아요.</div>`;return}}
     box.querySelectorAll('button').forEach(b=>b.disabled=true);$('#chk').hidden=true;
     next('정삼각형은 3장, 4장, 5장으로 <b>세 가지</b>, 정사각형은 3장으로 <b>한 가지</b>, 정오각형도 3장으로 <b>한 가지</b>. 가능한 꼭짓점은 모두 다섯 가지예요. 그리고 다섯 가지 모두 실제로 끝까지 닫혀요.')};
 }
 function finale(dots){
-  setScene({type:'five'});fit=null;
+  tilt=0;setScene({type:'five'});fit=null;snd('done');
   const gs=mem.guess;
   panel.innerHTML=`${dots}<h2>정다면체는 딱 5개, 더는 있을 수 없어요</h2>
   <ul class="five">${KEYS.map(k=>`<li><i style="background:${HEX[k[0]]}"></i><b>${SOLID[k]}</b><span>${NAME[k[0]]} ${k[2]}장, ${total(+k[0],+k[2])}°</span></li>`).join('')}</ul>
